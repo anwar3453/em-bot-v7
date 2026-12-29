@@ -1,0 +1,132 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Authenticated trader profile isolated by UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "emailVerified": { "type": "boolean" },
+        "role": { "type": "string", "enum": ["trader"] },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "emailVerified", "role", "createdAt", "updatedAt"]
+    },
+    "BotSettingsDoc": {
+      "title": "Bot Settings",
+      "description": "User risk management, Exness pairs, and strategy toggles.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "autoLotSizing": { "type": "boolean" },
+        "fixedLotSize": { "type": "number" },
+        "riskPercent": { "type": "number" },
+        "autoTpPips": { "type": "number" },
+        "autoSlPips": { "type": "number" },
+        "autoBreakeven": { "type": "boolean" },
+        "breakevenTriggerPips": { "type": "number" },
+        "trailingStopEnabled": { "type": "boolean" },
+        "trailingStopPips": { "type": "number" },
+        "maxOpenTrades": { "type": "integer" },
+        "maxPositionsPerPair": { "type": "integer" },
+        "scanIntervalSeconds": { "type": "integer" },
+        "autoProfitClosing": { "type": "boolean" },
+        "autoProfitTargetUsd": { "type": "number" },
+        "maxDailyDrawdownPercent": { "type": "number" },
+        "spreadFilterEnabled": { "type": "boolean" },
+        "maxSpreadPips": { "type": "number" },
+        "minSignalStrength": { "type": "integer" },
+        "selectedPairs": { "type": "array" },
+        "strategies": { "type": "object" },
+        "language": { "type": "string", "enum": ["EN", "OM"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "autoLotSizing",
+        "fixedLotSize",
+        "riskPercent",
+        "autoTpPips",
+        "autoSlPips",
+        "autoBreakeven",
+        "breakevenTriggerPips",
+        "trailingStopEnabled",
+        "trailingStopPips",
+        "maxOpenTrades",
+        "maxPositionsPerPair",
+        "scanIntervalSeconds",
+        "autoProfitClosing",
+        "autoProfitTargetUsd",
+        "maxDailyDrawdownPercent",
+        "spreadFilterEnabled",
+        "maxSpreadPips",
+        "minSignalStrength",
+        "selectedPairs",
+        "strategies",
+        "language",
+        "updatedAt"
+      ]
+    },
+    "TradeHistoryItem": {
+      "title": "Trade History Record",
+      "description": "Closed BUY or SELL trade saved securely per user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ticket": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "symbol": { "type": "string", "minLength": 3, "maxLength": 12 },
+        "direction": { "type": "string", "enum": ["BUY", "SELL"] },
+        "lots": { "type": "number" },
+        "entryPrice": { "type": "number" },
+        "exitPrice": { "type": "number" },
+        "sl": { "type": "number" },
+        "tp": { "type": "number" },
+        "pnl": { "type": "number" },
+        "pips": { "type": "number" },
+        "openedAt": { "type": "string", "maxLength": 40 },
+        "closedAt": { "type": "string", "maxLength": 40 },
+        "strategy": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "source": { "type": "string", "enum": ["LIVE_MT5", "DEMO_MODE"] },
+        "closeReason": { "type": "string", "enum": ["TP", "SL", "TRAILING_STOP", "BREAKEVEN", "MANUAL", "EMERGENCY_STOP", "AUTO_PROFIT"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "ticket",
+        "symbol",
+        "direction",
+        "lots",
+        "entryPrice",
+        "exitPrice",
+        "sl",
+        "tp",
+        "pnl",
+        "pips",
+        "openedAt",
+        "closedAt",
+        "strategy",
+        "source",
+        "closeReason",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profile scoped strictly to owner UID."
+    },
+    "/users/{userId}/botSettings/{configId}": {
+      "schema": { "$ref": "#/entities/BotSettingsDoc" },
+      "description": "Bot risk settings and selected Exness trading pairs."
+    },
+    "/users/{userId}/tradeHistory/{tradeId}": {
+      "schema": { "$ref": "#/entities/TradeHistoryItem" },
+      "description": "Archived closed trade history for analytics and reporting."
+    }
+  }
+}

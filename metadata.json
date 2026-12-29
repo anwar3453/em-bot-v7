@@ -1,0 +1,6 @@
+{
+  "name": "EM BOT – Smart Trading Robot",
+  "description": "Premium black and metallic gold mobile trading robot controller for Exness MT5 with 30-second chart scanning, EMA/RSI/ATR signal confirmation, trade history analytics, and risk controls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

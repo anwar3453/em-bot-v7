@@ -1,0 +1,195 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'emailVerified', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'emailVerified', 'role', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.emailVerified is bool
+        && data.role is string && data.role == 'trader'
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStrategies(strategies) {
+      return strategies is map
+        && strategies.keys().hasAll(['emaCrossover', 'ema50TrendFilter', 'rsiConfirmation', 'atrVolatilityFilter', 'm1StructureConfirmation', 'duplicateEntryGuard'])
+        && strategies.keys().hasOnly(['emaCrossover', 'ema50TrendFilter', 'rsiConfirmation', 'atrVolatilityFilter', 'm1StructureConfirmation', 'duplicateEntryGuard'])
+        && strategies.emaCrossover is bool
+        && strategies.ema50TrendFilter is bool
+        && strategies.rsiConfirmation is bool
+        && strategies.atrVolatilityFilter is bool
+        && strategies.m1StructureConfirmation is bool
+        && strategies.duplicateEntryGuard is bool;
+    }
+
+    function isValidBotSettings(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'autoLotSizing', 'fixedLotSize', 'riskPercent',
+          'autoTpPips', 'autoSlPips', 'autoBreakeven', 'breakevenTriggerPips',
+          'trailingStopEnabled', 'trailingStopPips', 'maxOpenTrades', 'maxPositionsPerPair',
+          'scanIntervalSeconds', 'autoProfitClosing', 'autoProfitTargetUsd',
+          'maxDailyDrawdownPercent', 'spreadFilterEnabled', 'maxSpreadPips',
+          'minSignalStrength', 'selectedPairs', 'strategies', 'language', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'autoLotSizing', 'fixedLotSize', 'riskPercent',
+          'autoTpPips', 'autoSlPips', 'autoBreakeven', 'breakevenTriggerPips',
+          'trailingStopEnabled', 'trailingStopPips', 'maxOpenTrades', 'maxPositionsPerPair',
+          'scanIntervalSeconds', 'autoProfitClosing', 'autoProfitTargetUsd',
+          'maxDailyDrawdownPercent', 'spreadFilterEnabled', 'maxSpreadPips',
+          'minSignalStrength', 'selectedPairs', 'strategies', 'language', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid
+        && data.autoLotSizing is bool
+        && data.fixedLotSize is number && data.fixedLotSize >= 0.01 && data.fixedLotSize <= 5.0
+        && data.riskPercent is number && data.riskPercent >= 0.1 && data.riskPercent <= 10.0
+        && data.autoTpPips is number && data.autoTpPips >= 5 && data.autoTpPips <= 1000
+        && data.autoSlPips is number && data.autoSlPips >= 5 && data.autoSlPips <= 500
+        && data.autoBreakeven is bool
+        && data.breakevenTriggerPips is number && data.breakevenTriggerPips >= 2 && data.breakevenTriggerPips <= 200
+        && data.trailingStopEnabled is bool
+        && data.trailingStopPips is number && data.trailingStopPips >= 2 && data.trailingStopPips <= 200
+        && data.maxOpenTrades is int && data.maxOpenTrades >= 1 && data.maxOpenTrades <= 10
+        && data.maxPositionsPerPair is int && data.maxPositionsPerPair >= 1 && data.maxPositionsPerPair <= 3
+        && data.scanIntervalSeconds is int && data.scanIntervalSeconds >= 10 && data.scanIntervalSeconds <= 300
+        && data.autoProfitClosing is bool
+        && data.autoProfitTargetUsd is number && data.autoProfitTargetUsd >= 10 && data.autoProfitTargetUsd <= 100000
+        && data.maxDailyDrawdownPercent is number && data.maxDailyDrawdownPercent >= 0.5 && data.maxDailyDrawdownPercent <= 25.0
+        && data.spreadFilterEnabled is bool
+        && data.maxSpreadPips is number && data.maxSpreadPips >= 0.3 && data.maxSpreadPips <= 50.0
+        && data.minSignalStrength is int && data.minSignalStrength >= 60 && data.minSignalStrength <= 95
+        && data.selectedPairs is list && data.selectedPairs.size() >= 1 && data.selectedPairs.size() <= 10 && data.selectedPairs[0] is string
+        && data.selectedPairs.hasOnly(['XAUUSD', 'BTCUSD', 'ETHUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'GBPJPY', 'AUDUSD', 'USDCAD', 'US30'])
+        && isValidStrategies(data.strategies)
+        && data.language is string && data.language in ['EN', 'OM']
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTradeHistoryItem(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'ticket', 'symbol', 'direction', 'lots',
+          'entryPrice', 'exitPrice', 'sl', 'tp', 'pnl', 'pips',
+          'openedAt', 'closedAt', 'strategy', 'source', 'closeReason', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'ticket', 'symbol', 'direction', 'lots',
+          'entryPrice', 'exitPrice', 'sl', 'tp', 'pnl', 'pips',
+          'openedAt', 'closedAt', 'strategy', 'source', 'closeReason', 'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid
+        && data.ticket is string && data.ticket.size() >= 1 && data.ticket.size() <= 40
+        && data.symbol is string && data.symbol in ['XAUUSD', 'BTCUSD', 'ETHUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'GBPJPY', 'AUDUSD', 'USDCAD', 'US30']
+        && data.direction is string && data.direction in ['BUY', 'SELL']
+        && data.lots is number && data.lots >= 0.01 && data.lots <= 100.0
+        && data.entryPrice is number && data.entryPrice >= 0
+        && data.exitPrice is number && data.exitPrice >= 0
+        && data.sl is number && data.sl >= 0
+        && data.tp is number && data.tp >= 0
+        && data.pnl is number
+        && data.pips is number
+        && data.openedAt is string && data.openedAt.size() >= 10 && data.openedAt.size() <= 40
+        && data.closedAt is string && data.closedAt.size() >= 10 && data.closedAt.size() <= 40
+        && data.strategy is string && data.strategy.size() >= 1 && data.strategy.size() <= 60
+        && data.source is string && data.source in ['LIVE_MT5', 'DEMO_MODE']
+        && data.closeReason is string && data.closeReason in ['TP', 'SL', 'TRAILING_STOP', 'BREAKEVEN', 'MANUAL', 'EMERGENCY_STOP', 'AUTO_PROFIT']
+        && data.createdAt is timestamp;
+    }
+
+    // Strict PII-isolated user profile document
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isEmailVerified()
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isEmailVerified()
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().role == existing().role
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'emailVerified', 'updatedAt']);
+      allow delete: if false;
+
+      // User bot risk configuration
+      match /botSettings/{configId} {
+        allow get: if isValidId(userId) && isValidId(configId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(configId)
+          && isOwner(userId)
+          && isEmailVerified()
+          && isValidBotSettings(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(configId)
+          && isOwner(userId)
+          && isEmailVerified()
+          && isValidBotSettings(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'autoLotSizing', 'fixedLotSize', 'riskPercent',
+            'autoTpPips', 'autoSlPips', 'autoBreakeven', 'breakevenTriggerPips',
+            'trailingStopEnabled', 'trailingStopPips', 'maxOpenTrades', 'maxPositionsPerPair',
+            'scanIntervalSeconds', 'autoProfitClosing', 'autoProfitTargetUsd',
+            'maxDailyDrawdownPercent', 'spreadFilterEnabled', 'maxSpreadPips', 'minSignalStrength',
+            'selectedPairs', 'strategies', 'language', 'updatedAt'
+          ]);
+        allow delete: if false;
+      }
+
+      // Immutable closed trade history records (append-only)
+      match /tradeHistory/{tradeId} {
+        allow get: if isValidId(userId) && isValidId(tradeId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(tradeId)
+          && isOwner(userId)
+          && isEmailVerified()
+          && isValidTradeHistoryItem(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(tradeId) && isOwner(userId) && isEmailVerified();
+      }
+    }
+  }
+}

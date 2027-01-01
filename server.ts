@@ -804,7 +804,7 @@ async function bootstrap() {
   app.get('/api/exness/demo/status', async (req, res) => {
     try {
       const expectedToken = process.env.EXN_STATUS_ACCESS_TOKEN;
-      const suppliedToken = req.header('authorization')?.replace(/^Bearer\\s+/i, '') ?? '';
+      const suppliedToken = req.header('authorization')?.replace(/^Bearer\s+/i, '') ?? '';
       if (!expectedToken || suppliedToken.length !== expectedToken.length ||
           !crypto.timingSafeEqual(Buffer.from(suppliedToken), Buffer.from(expectedToken))) {
         res.status(401).json({ ok: false, error: 'Unauthorized.' });

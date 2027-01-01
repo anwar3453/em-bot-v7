@@ -689,6 +689,86 @@ const BotSettingsSchema = z.object({
   language: z.enum(['EN', 'OM']),
 });
 
+
+const EXNESS_DEMO_ACCOUNT_ID = '11001419626';
+let exnessAccessPointCache: { accountId: string; accessPoint: string; expiresAt: number } | null = null;
+
+function loadExnessSigningKey(text: string): crypto.KeyObject {
+  const input = text.trim();
+  let key: crypto.KeyObject;
+  if (input.startsWith('-----BEGIN PRIVATE KEY-----')) {
+    key = crypto.createPrivateKey(input);
+  } else {
+    if (!/^[0-9a-fA-F]{128}$/.test(input)) {
+      throw new Error('EXN_PRIVATE_KEY must be 128 hex characters or an unencrypted PKCS#8 PEM key.');
+    }
+    const raw = Buffer.from(input, 'hex');
+    key = crypto.createPrivateKey({
+      key: Buffer.concat([
+        Buffer.from('302e020100300506032b657004220420', 'hex'),
+        raw.subarray(0, 32),
+      ]),
+      format: 'der',
+      type: 'pkcs8',
+    });
+    const publicJwk = crypto.createPublicKey(key).export({ format: 'jwk' });
+    if (!Buffer.from(publicJwk.x ?? '', 'base64url').equals(raw.subarray(32))) {
+      throw new Error('EXN_PRIVATE_KEY public half does not match its seed.');
+    }
+  }
+  if (key.asymmetricKeyType !== 'ed25519') throw new Error('Exness signing key must be Ed25519.');
+  return key;
+}
+
+function exnessBaseUrl(value: string): string {
+  const parsed = new URL(value);
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password ||
+      (parsed.pathname !== '' && parsed.pathname !== '/') || parsed.search || parsed.hash) {
+    throw new Error('Exness API host must be an HTTPS base URL without a path.');
+  }
+  return parsed.origin;
+}
+
+function exnessSignedGetHeaders(apiKey: string, privateKey: crypto.KeyObject, pathWithQuery: string) {
+  const timestamp = Date.now();
+  const payload = Buffer.from(JSON.stringify({
+    api_key: apiKey,
+    idempotency_key: '',
+    timestamp,
+    sign_version: 1,
+    method: 'GET',
+    path: pathWithQuery,
+    body_hash: crypto.createHash('sha256').update(Buffer.alloc(0)).digest('base64url'),
+  }), 'utf8');
+  return {
+    'EXN-API-KEY': apiKey,
+    'EXN-IDEMPOTENCY-KEY': '',
+    'EXN-TIMESTAMP': String(timestamp),
+    'EXN-SIGN-VERSION': '1',
+    'EXN-DATA': payload.toString('base64url'),
+    'EXN-SIGN': crypto.sign(null, payload, privateKey).toString('base64url'),
+    'User-Agent': 'EM-BOT/7.0',
+    'Accept': 'application/json',
+  };
+}
+
+async function exnessSignedGet(host: string, pathWithQuery: string, apiKey: string, privateKey: crypto.KeyObject) {
+  const response = await fetch(host + pathWithQuery, {
+    method: 'GET',
+    headers: exnessSignedGetHeaders(apiKey, privateKey, pathWithQuery),
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
+  });
+  const body = await response.text();
+  let parsed: unknown;
+  try { parsed = body ? JSON.parse(body) : {}; } catch { parsed = {}; }
+  if (!response.ok) {
+    const apiError = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {};
+    throw new Error(`Exness request failed (HTTP ${response.status}${apiError.error_message ? `, ${String(apiError.error_message)}` : ''}).`);
+  }
+  return parsed as Record<string, unknown>;
+}
+
 async function bootstrap() {
   const app = express();
   app.set('trust proxy', 1);
@@ -718,6 +798,64 @@ async function bootstrap() {
   // Public health (no secrets or internals exposed)
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, mode: isLiveMt5() ? 'LIVE_MT5' : 'DEMO_MODE' });
+  });
+
+  // Exness Trader API: strictly read-only connection check for the linked DEMO account.
+  app.get('/api/exness/demo/status', async (req, res) => {
+    try {
+      const expectedToken = process.env.EXN_STATUS_ACCESS_TOKEN;
+      const suppliedToken = req.header('authorization')?.replace(/^Bearer\\s+/i, '') ?? '';
+      if (!expectedToken || suppliedToken.length !== expectedToken.length ||
+          !crypto.timingSafeEqual(Buffer.from(suppliedToken), Buffer.from(expectedToken))) {
+        res.status(401).json({ ok: false, error: 'Unauthorized.' });
+        return;
+      }
+
+      const apiKey = process.env.EXN_API_KEY;
+      const privateKeyText = process.env.EXN_PRIVATE_KEY;
+      const accountId = process.env.EXN_ACCOUNT_ID;
+      const gatewayValue = process.env.EXN_DISCOVERY_BASE_URL;
+      if (!apiKey || !privateKeyText || !accountId || !gatewayValue) {
+        res.status(503).json({ ok: false, connected: false, error: 'Exness DEMO API secrets are not configured on the server.' });
+        return;
+      }
+      if (accountId !== EXNESS_DEMO_ACCOUNT_ID) {
+        res.status(403).json({ ok: false, connected: false, error: 'Safety lock: only the approved Exness DEMO account is allowed.' });
+        return;
+      }
+
+      const privateKey = loadExnessSigningKey(privateKeyText);
+      const gateway = exnessBaseUrl(gatewayValue);
+      let accessPoint = exnessAccessPointCache?.accountId === accountId &&
+        exnessAccessPointCache.expiresAt > Date.now()
+        ? exnessAccessPointCache.accessPoint : '';
+
+      if (!accessPoint) {
+        const discovery = await exnessSignedGet(
+          gateway,
+          `/v1/trading/access-point?account_id=${accountId}`,
+          apiKey,
+          privateKey,
+        );
+        if (typeof discovery.access_point !== 'string') {
+          throw new Error('Exness access-point discovery returned an invalid response.');
+        }
+        accessPoint = exnessBaseUrl(discovery.access_point);
+        exnessAccessPointCache = { accountId, accessPoint, expiresAt: Date.now() + 6 * 60 * 60 * 1000 };
+      }
+
+      const account = await exnessSignedGet(
+        accessPoint,
+        `/v1/configuration/accounts/${accountId}/account`,
+        apiKey,
+        privateKey,
+      );
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, connected: true, mode: 'EXNESS_DEMO_READ_ONLY', accountId, account });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown Exness connection error.';
+      res.status(502).json({ ok: false, connected: false, error: message });
+    }
   });
 
   // MT5 EA authenticated telemetry ingestion
